@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas></canvas>
+<script>
+  const canvas = document.querySelector("canvas");
+  const context = canvas.getContext("2d");
+  const panels = 12;
+  // Approximate strip widths in degrees, from one panel joint to the next.
+  const widths = [5, 6, 8, 6, 5];
+  const strips = panels * widths.length;
+  const leds = 8;
+  const sectors = [];
+  let backdrop;
+  let joints;
+  let frame = new Uint8Array(strips * leds * 4).fill(255);
+  let pending = false;
+
+  function resize() {
+    canvas.width = Math.round(innerWidth * devicePixelRatio);
+    canvas.height = Math.round(innerHeight * devicePixelRatio);
+    context.translate(canvas.width / 2, canvas.height / 2);
+    const radius = Math.min(canvas.width, canvas.height) * 0.48;
+    const hole = radius * 0.58;
+    // Leave the center open for the OBS source underneath the ring.
+    backdrop = new Path2D();
+    backdrop.rect(-canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+    backdrop.moveTo(hole, 0);
+    backdrop.arc(0, 0, hole, 0, 2 * Math.PI);
+    const depth = (radius - hole) / leds;
+    // Paint under the next sector's antialiased edge so black can't bleed through.
+    const overlap = Math.min(1.5, depth / 2);
+    const angleOverlap = overlap / hole;
+
+    sectors.length = 0;
+    joints = new Path2D();
+    let degrees = 90;
+    for (let strip = 0; strip < strips; strip++) {
+      const column = strip % widths.length;
+      if (column === 0) {
+        // A single straight joint spans all eight LEDs at each panel boundary.
+        const joint = new Path2D();
+        const width = radius * 0.015;
+        joint.rect(hole, -width / 2, radius - hole, width);
+        joints.addPath(joint, new DOMMatrix().rotate(degrees));
+      }
+      const angle = degrees * Math.PI / 180;
+      degrees += widths[column];
+      // The first strip also backs the closing edge of the last strip.
+      const start = strip === 0 ? angle - angleOverlap : angle;
+      const end = degrees * Math.PI / 180 + (strip === strips - 1 ? 0 : angleOverlap);
+      for (let led = 0; led < leds; led++) {
+        const outer = radius - led * depth;
+        const inner = led === leds - 1 ? hole : outer - depth - overlap;
+        const path = new Path2D();
+        path.arc(0, 0, outer, start, end);
+        path.arc(0, 0, inner, end, start, true);
+        path.closePath();
+        sectors.push(path);
+      }
+    }
+    draw();
+  }
+
+  function draw() {
+    pending = false;
+    context.clearRect(-canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+    context.fillStyle = "black";
+    context.fill(backdrop, "evenodd");
+    // The Pico sends each LED as blue, red, green, padding.
+    for (let i = 0; i < sectors.length; i++) {
+      const offset = i * 4;
+      context.fillStyle = `rgb(${frame[offset + 1]},${frame[offset + 2]},${frame[offset]})`;
+      context.fill(sectors[i]);
+    }
+    context.fillStyle = "rgba(0, 0, 0, 0.65)";
+    context.fill(joints);
+  }
+
+  function connect() {
+    const socket = new WebSocket(`ws://${location.host}/frames`);
+    socket.binaryType = "arraybuffer";
+    socket.onmessage = event => {
+      if (event.data.byteLength !== frame.length) return;
+      frame = new Uint8Array(event.data);
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(draw);
+      }
+    };
+    socket.onclose = () => setTimeout(connect, 500);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  connect();
+</script>
