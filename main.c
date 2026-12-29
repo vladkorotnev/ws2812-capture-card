@@ -84,6 +84,7 @@ void transfer_frame(const uint32_t* buffer, size_t count) {
 int main()
 {
     stdio_init_all();
+    stdio_set_translate_crlf(&stdio_usb, false); //<- this was the missing bit all along???
 
     PIO pio = pio0;
     uint sm = pio_claim_unused_sm(pio, true);
