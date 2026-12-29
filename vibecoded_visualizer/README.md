@@ -3,6 +3,10 @@
 Connect the Pico over USB and open a terminal in `vibecoded_visualizer`.
 Use Python 3.10 or newer.
 
+**Pro Tip**
+
+As of now this specific folder was one-shot with an LLM. Don't ask the maintainer about how it works for they don't know either. It just worked first try. The protocol might be easier to understand via the [human-written renderer](../renderer/) instead.
+
 **Linux and macOS**
 
 ```sh
